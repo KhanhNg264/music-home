@@ -1,0 +1,58 @@
+:root {
+  color-scheme: dark;
+  --background: #101411;
+  --surface: #181e19;
+  --surface-raised: #202922;
+  --line: #2d392f;
+  --text: #f1f3e9;
+  --muted: #aab6aa;
+  --accent: #d7eb9d;
+  --accent-ink: #1c2716;
+  --sans: "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--background);
+  font: 16px/1.5 var(--sans);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+
+body, h1, h2, h3, p { margin: 0; }
+
+button, input, select { font: inherit; }
+
+button, select { cursor: pointer; }
+
+button:disabled { cursor: default; opacity: 0.52; }
+
+a { color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+svg {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+.track-artwork {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  background: #253429;
+  color: var(--accent);
+}
+
+.track-artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

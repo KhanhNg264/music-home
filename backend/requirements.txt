@@ -1,0 +1,5 @@
+fastapi
+mutagen
+pydantic>=2
+uvicorn
+yt-dlp[default]
