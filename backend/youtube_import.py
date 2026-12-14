@@ -66,6 +66,7 @@ def import_youtube(video_id: str, music_dir: Path) -> tuple[Path, bool]:
 
     ffmpeg = ffmpeg_directory()
     url = f"https://www.youtube.com/watch?v={video_id}"
+    # Stage beside music/ on the same data mount, outside the /audio tree.
     with TemporaryDirectory(prefix=".youtube-", dir=music_dir.parent) as temporary:
         staging = Path(temporary)
         options = {
@@ -73,7 +74,7 @@ def import_youtube(video_id: str, music_dir: Path) -> tuple[Path, bool]:
             "noplaylist": True,
             "allowed_extractors": ["youtube"],
             "match_filter": match_filter_func("!is_live"),
-            "paths": {"home": str(staging)},
+            "paths": {"home": str(staging), "temp": str(staging)},
             "outtmpl": "%(title).150B [%(id)s].%(ext)s",
             "windowsfilenames": True,
             "ffmpeg_location": str(ffmpeg),

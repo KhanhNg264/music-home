@@ -1,10 +1,13 @@
 # Personal library and import scratch files
 /backend/music/
 /backend/.youtube-*/
+/data/
 *.sqlite3
 *.sqlite3-*
 
 # Local configuration and credentials
+/docker-compose.yml
+/docker-compose.private.yml
 .env
 .env.*
 !.env.example

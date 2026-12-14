@@ -1,51 +1,63 @@
+import asyncio
 import sqlite3
-from contextlib import asynccontextmanager, closing, contextmanager
+from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
-from threading import Lock
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi import Path as ApiPath
-from fastapi.responses import Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from mutagen import File, MutagenError
 from mutagen.id3 import ID3, PictureType
 from pydantic import BaseModel, Field, StringConstraints
 
 if __package__:
-    from .youtube_import import ConversionError, ConverterUnavailable, import_youtube, youtube_video_id
+    from .auth import initialize_auth, protect_requests, router as auth_router
+    from .database import data_dir, database_path, open_database
+    from .import_jobs import get_import, initialize_imports, run_import_worker, submit_import
+    from .youtube_import import import_youtube, youtube_video_id
 else:
-    from youtube_import import ConversionError, ConverterUnavailable, import_youtube, youtube_video_id
+    from auth import initialize_auth, protect_requests, router as auth_router
+    from database import data_dir, database_path, open_database
+    from import_jobs import get_import, initialize_imports, run_import_worker, submit_import
+    from youtube_import import import_youtube, youtube_video_id
 
-backend_dir = Path(__file__).resolve().parent
-music_dir = backend_dir / "music"
-database_path = backend_dir / "library.sqlite3"
+music_dir = data_dir / "music"
 MAX_DATABASE_ID = 2**63 - 1
 DatabaseId = Annotated[int, ApiPath(ge=1, le=MAX_DATABASE_ID)]
-conversion_lock = Lock()
 
 
-@contextmanager
-def open_database(*, write: bool = False):
-    with closing(sqlite3.connect(database_path)) as db, db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        yield db
+def upgrade_playlist_ids(db: sqlite3.Connection):
+    # Keep IDs unique over time so retrying a delete cannot remove a newer playlist.
+    # The startup connection has foreign keys disabled while replacing the parent table.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        definition = db.execute("SELECT sql FROM sqlite_schema WHERE name = 'playlists'").fetchone()[0]
+        if "AUTOINCREMENT" in definition.upper():
+            return
+
+        db.execute("CREATE TABLE playlists_next (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+        db.execute("INSERT INTO playlists_next (id, name) SELECT id, name FROM playlists")
+        db.execute("DROP TABLE playlists")
+        db.execute("ALTER TABLE playlists_next RENAME TO playlists")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    music_dir.mkdir(exist_ok=True)
+    music_dir.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database_path)) as db:
+        db.execute("PRAGMA foreign_keys = OFF")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS tracks (
                 id INTEGER PRIMARY KEY,
                 filename TEXT NOT NULL UNIQUE
             );
             CREATE TABLE IF NOT EXISTS playlists (
-                id INTEGER PRIMARY KEY,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS playlist_tracks (
@@ -58,11 +70,29 @@ async def lifespan(_app: FastAPI):
                 track_id INTEGER PRIMARY KEY REFERENCES tracks (id)
             );
         """)
-    yield
+        upgrade_playlist_ids(db)
+        initialize_auth(db)
+        initialize_imports(db)
+    worker = asyncio.create_task(run_import_worker(convert_youtube_track))
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
 
 
 app = FastAPI(lifespan=lifespan)
+app.middleware("http")(protect_requests)
+app.include_router(auth_router)
 app.mount("/audio", StaticFiles(directory=music_dir, check_dir=False), name="audio")
+
+
+@app.exception_handler(RequestValidationError)
+async def validate_request(request: Request, error: RequestValidationError):
+    if request.url.path.startswith(("/api/auth/", "/api/admin/")):
+        return JSONResponse({"detail": "Kiểm tra lại thông tin tài khoản."}, status_code=422)
+    return await request_validation_exception_handler(request, error)
 
 
 def register_tracks(paths: list[Path]) -> dict[str, int]:
@@ -104,28 +134,34 @@ class YoutubeImport(BaseModel):
     url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2048)]
 
 
-@app.post("/api/imports/youtube")
-def import_youtube_track(request: YoutubeImport):
+def convert_youtube_track(video_id: str):
+    path, already_exists = import_youtube(video_id, music_dir)
+    track_ids = register_tracks([path])
+    return {"track": read_track(path, track_ids[path.name]), "alreadyExists": already_exists}
+
+
+@app.post("/api/imports/youtube", status_code=202)
+def queue_youtube_import(details: YoutubeImport, request: Request, response: Response):
     try:
-        video_id = youtube_video_id(request.url)
+        video_id = youtube_video_id(details.url)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    job = submit_import(request.state.account.id, video_id)
+    response.headers["Location"] = f"/api/imports/youtube/{job['id']}"
+    return job
 
-    if not conversion_lock.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail="Đang chuyển đổi một video khác. Hãy thử lại sau.")
 
-    try:
-        path, already_exists = import_youtube(video_id, music_dir)
-        track_ids = register_tracks([path])
-        return {"track": read_track(path, track_ids[path.name]), "alreadyExists": already_exists}
-    except ConverterUnavailable as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
-    except ConversionError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
-    except OSError as error:
-        raise HTTPException(status_code=500, detail="Không lưu được tệp MP3 vào thư viện.") from error
-    finally:
-        conversion_lock.release()
+@app.get("/api/imports/youtube")
+def latest_youtube_import(request: Request):
+    return get_import(request.state.account.id)
+
+
+@app.get("/api/imports/youtube/{job_id}")
+def youtube_import_status(job_id: DatabaseId, request: Request):
+    job = get_import(request.state.account.id, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy lượt nhập nhạc.")
+    return job
 
 
 class PlaylistCreate(BaseModel):
@@ -192,6 +228,14 @@ def create_playlist(playlist: PlaylistCreate):
         if playlist.track_id is not None:
             require_track(db, playlist.track_id)
             insert_playlist_track(db, playlist_id, playlist.track_id)
+        return read_collections(db)
+
+
+@app.delete("/api/playlists/{playlist_id}")
+def delete_playlist(playlist_id: DatabaseId):
+    with open_database(write=True) as db:
+        db.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?", (playlist_id,))
+        db.execute("DELETE FROM playlists WHERE id = ?", (playlist_id,))
         return read_collections(db)
 
 

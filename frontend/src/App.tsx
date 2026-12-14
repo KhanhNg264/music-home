@@ -1,13 +1,18 @@
-import { useEffect, useState, type MouseEvent } from "react";
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { AccountSession } from "./AccountSession";
+import { AdminAccounts } from "./AdminAccounts";
+import { apiFetch, type Account } from "./api";
 import { Icon } from "./Icon";
+import { DeletePlaylistDialog } from "./DeletePlaylistDialog";
 import { Library } from "./Library";
 import { PlayerToolbar } from "./PlayerToolbar";
 import { PlaylistDialog } from "./PlaylistDialog";
 import { TrackArtwork } from "./TrackArtwork";
 import { YoutubeImportPage } from "./YoutubeImportPage";
-import { useCollections } from "./useCollections";
+import { useCollections, type Playlist } from "./useCollections";
 import { usePlayer, type Track } from "./usePlayer";
+import { useYoutubeImport } from "./useYoutubeImport";
 import "./App.css";
 
 const navigation = [
@@ -18,7 +23,11 @@ const navigation = [
   { to: "/import", icon: "download", label: "Nhập nhạc" },
 ] as const;
 
-function Sidebar({ onCreatePlaylist, canCreate }: { onCreatePlaylist: (event: MouseEvent<HTMLButtonElement>) => void; canCreate: boolean }) {
+function Sidebar({ onCreatePlaylist, canCreate, isAdmin }: {
+  onCreatePlaylist: (event: MouseEvent<HTMLButtonElement>) => void;
+  canCreate: boolean;
+  isAdmin: boolean;
+}) {
   return (
     <aside className="sidebar">
       <div className="sidebar-inner">
@@ -33,6 +42,7 @@ function Sidebar({ onCreatePlaylist, canCreate }: { onCreatePlaylist: (event: Mo
             </NavLink>
           ))}
         </nav>
+        {isAdmin && <NavLink className="admin-link" to="/admin"><Icon name="user" /> Quản lý tài khoản</NavLink>}
         <button className="sidebar-create" type="button" aria-label="Tạo danh sách phát" aria-haspopup="dialog"
           disabled={!canCreate} onClick={onCreatePlaylist}>
           <Icon name="plus" /><span>Tạo danh sách phát</span>
@@ -73,17 +83,26 @@ function SavedTracks({ trackIds, tracksById, onPlay, onRemove, removeLabel, savi
   );
 }
 
-function MusicApp() {
+function MusicApp({ account, onSignOut, onSessionEnded }: {
+  account: Account;
+  onSignOut: () => Promise<void>;
+  onSessionEnded: () => void;
+}) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
+  const importer = useYoutubeImport(() => setLibraryRevision((revision) => revision + 1));
   const [album, setAlbum] = useState("");
   const [status, setStatus] = useState("Đang tải thư viện…");
   const [playlistRequest, setPlaylistRequest] = useState<{ track?: Track } | null>(null);
+  const [playlistToDelete, setPlaylistToDelete] = useState<Playlist | null>(null);
   const [playlistNotice, setPlaylistNotice] = useState("");
+  const playlistsHeading = useRef<HTMLHeadingElement>(null);
   const [query, setQuery] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const player = usePlayer();
   const saved = useCollections();
-  const { collections, saving, error, retryLoad, setPlaylistTrack, setFavorite } = saved;
+  const { collections, saving, error, retryLoad, setPlaylistTrack, deletePlaylist, setFavorite } = saved;
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
@@ -92,7 +111,7 @@ function MusicApp() {
 
     async function loadTracks() {
       try {
-        const response = await fetch("/api/tracks", { signal: controller.signal });
+        const response = await apiFetch("/api/tracks", { signal: controller.signal });
         if (!response.ok) throw new Error("Không tải được thư viện");
 
         const songs: Track[] = await response.json();
@@ -128,9 +147,22 @@ function MusicApp() {
     setPlaylistRequest({ track });
   }
 
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      await onSignOut();
+    } catch {
+      setSignOutError("Không đăng xuất được. Hãy thử lại.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   return (
     <div className="app-shell">
-      <Sidebar onCreatePlaylist={openPlaylistDialog} canCreate={canCreatePlaylist} />
+      <Sidebar onCreatePlaylist={openPlaylistDialog} canCreate={canCreatePlaylist} isAdmin={account.role === "admin"} />
       <div className="workspace">
         <header className="workspace-header">
           <form className="search-box" role="search" onSubmit={(event) => {
@@ -144,10 +176,17 @@ function MusicApp() {
                 if (pathname !== "/") void navigate("/");
               }} />
           </form>
+          <div className="account-controls">
+            <span title={account.username}>{account.username}</span>
+            <button className="button-secondary" type="button" disabled={signingOut} onClick={() => void signOut()}>
+              {signingOut ? "Đang đăng xuất…" : "Đăng xuất"}
+            </button>
+          </div>
         </header>
 
         <main className="workspace-main">
-          {pathname === "/" && <div className="playlist-notice" role="status">{playlistNotice}</div>}
+          <div className="playlist-notice" role="status">{playlistNotice}</div>
+          {signOutError && <p className="app-notice" role="alert">{signOutError}</p>}
           {error && (
             <div className="app-notice" role="alert">
               <p>{error}</p>
@@ -155,16 +194,24 @@ function MusicApp() {
             </div>
           )}
           <Routes>
+            <Route path="/login" element={<Navigate to="/" replace />} />
+            <Route path="/admin" element={account.role === "admin"
+              ? <AdminAccounts currentAccount={account} onSessionEnded={onSessionEnded} />
+              : <div className="collection-page">
+                <h1>Quản lý tài khoản</h1>
+                <p className="app-notice" role="alert">Bạn cần quyền quản trị viên.</p>
+                <p className="empty-state"><Link to="/">Về thư viện</Link></p>
+              </div>} />
             <Route path="/" element={<Library
               songs={songs} status={status} query={query} album={album} setAlbum={setAlbum}
               onAddToPlaylist={addTrackToPlaylist}
               player={player} saved={saved} />} />
             <Route path="/import" element={<YoutubeImportPage
-              onImported={() => setLibraryRevision((revision) => revision + 1)} onPlay={player.playNow} />} />
+              importer={importer} onPlay={player.playNow} />} />
             <Route path="/playlists" element={
               <div className="collection-page">
                 <div className="collection-heading">
-                  <h1>Danh sách phát</h1>
+                  <h1 ref={playlistsHeading} tabIndex={-1}>Danh sách phát</h1>
                   <button className="button-primary" type="button" aria-haspopup="dialog"
                     disabled={!canCreatePlaylist} onClick={openPlaylistDialog}>
                     <Icon name="plus" /> Tạo danh sách phát
@@ -179,10 +226,20 @@ function MusicApp() {
                         <section className="collection-panel" key={playlist.id}>
                           <div className="playlist-panel-heading">
                             <h2>{playlist.name}</h2>
-                            <button className="button-primary" type="button" disabled={!playableTracks.length}
-                              aria-label={`Phát danh sách ${playlist.name}`} onClick={() => player.playPlaylist(playableTracks)}>
-                              <Icon name="play" /> Phát danh sách
-                            </button>
+                            <div className="playlist-panel-actions">
+                              <button className="button-primary" type="button" disabled={!playableTracks.length}
+                                aria-label={`Phát danh sách ${playlist.name}`} onClick={() => player.playPlaylist(playableTracks)}>
+                                <Icon name="play" /> Phát danh sách
+                              </button>
+                              <button className="button-secondary" type="button" disabled={saving} aria-haspopup="dialog"
+                                aria-label={`Xóa danh sách ${playlist.name}`} onClick={(event) => {
+                                  event.currentTarget.focus();
+                                  setPlaylistNotice("");
+                                  setPlaylistToDelete(playlist);
+                                }}>
+                                Xóa danh sách
+                              </button>
+                            </div>
                           </div>
                           {playlist.trackIds.length === 0 ? (
                             <p className="empty-state">Thêm bài hát từ <Link to="/">thư viện</Link>.</p>
@@ -247,6 +304,14 @@ function MusicApp() {
         </main>
       </div>
       <PlayerToolbar player={player} />
+      {playlistToDelete && (
+        <DeletePlaylistDialog name={playlistToDelete.name} saving={saving}
+          onDelete={() => deletePlaylist(playlistToDelete.id)} onDismiss={() => setPlaylistToDelete(null)}
+          onDeleted={() => {
+            setPlaylistNotice(`Đã xóa danh sách phát “${playlistToDelete.name}”.`);
+            playlistsHeading.current?.focus();
+          }} />
+      )}
       {playlistRequest && (
         <PlaylistDialog track={playlistRequest.track} saved={saved} onDismiss={() => setPlaylistRequest(null)}
           onSaved={(name) => {
@@ -259,5 +324,11 @@ function MusicApp() {
 }
 
 export default function App() {
-  return <BrowserRouter><MusicApp /></BrowserRouter>;
+  return (
+    <BrowserRouter>
+      <AccountSession>
+        {(account, signOut, clearSession) => <MusicApp key={account.id} account={account} onSignOut={signOut} onSessionEnded={clearSession} />}
+      </AccountSession>
+    </BrowserRouter>
+  );
 }

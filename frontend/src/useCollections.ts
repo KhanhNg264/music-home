@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { apiFetch } from "./api";
 
-type Playlist = {
+export type Playlist = {
   id: number;
   name: string;
   trackIds: number[];
@@ -23,7 +24,7 @@ export function useCollections() {
 
     async function load() {
       try {
-        const response = await fetch("/api/collections", { signal: controller.signal });
+        const response = await apiFetch("/api/collections", { signal: controller.signal });
         if (!response.ok) throw new Error("Could not load collections");
         const saved: Collections = await response.json();
         if (!controller.signal.aborted) setCollections(saved);
@@ -47,7 +48,7 @@ export function useCollections() {
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(path, options);
+      const response = await apiFetch(path, options);
       if (!response.ok) throw new Error("Could not save collections");
       const saved: Collections = await response.json();
       setCollections(saved);
@@ -75,9 +76,13 @@ export function useCollections() {
     }, !included);
   }
 
+  function deletePlaylist(playlistId: number) {
+    return save(`/api/playlists/${playlistId}`, { method: "DELETE" }, false);
+  }
+
   function setFavorite(trackId: number, favorite: boolean) {
     return save(`/api/favorites/${trackId}`, { method: favorite ? "PUT" : "DELETE" });
   }
 
-  return { collections, saving, error, retryLoad, createPlaylist, setPlaylistTrack, setFavorite };
+  return { collections, saving, error, retryLoad, createPlaylist, setPlaylistTrack, deletePlaylist, setFavorite };
 }

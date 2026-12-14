@@ -40,7 +40,7 @@
   margin-block: 2.4rem 1.5rem;
 }
 
-.main-navigation a, .sidebar-create {
+.main-navigation a, .sidebar-create, .admin-link {
   display: flex;
   align-items: center;
   gap: 0.68rem;
@@ -53,12 +53,14 @@
   text-decoration: none;
 }
 
-.main-navigation a:hover, .sidebar-create:hover { background: var(--surface-raised); color: var(--text); }
+.main-navigation a:hover, .sidebar-create:hover, .admin-link:hover { background: var(--surface-raised); color: var(--text); }
 
-.main-navigation [aria-current="page"] {
+.main-navigation [aria-current="page"], .admin-link[aria-current="page"] {
   background: #2a392b;
   color: var(--accent);
 }
+
+.admin-link { margin-bottom: 0.65rem; }
 
 .sidebar-create {
   width: fit-content;
@@ -81,7 +83,14 @@
   padding-inline: clamp(1.1rem, 3.45vw, 3.4rem);
 }
 
-.workspace-header { padding-block: 1.3rem; }
+.workspace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding-block: 1.3rem;
+}
 .workspace-main { padding-bottom: 2rem; }
 
 .search-box {
@@ -159,6 +168,8 @@
 .button-primary:hover:not(:disabled) { background: #e7f6b7; }
 .button-secondary { color: var(--text); background: var(--surface-raised); border-color: var(--line); }
 .button-secondary:hover:not(:disabled) { border-color: #70866f; }
+.button-danger { background: #963d43; border-color: #be636a; color: #fff7f6; }
+.button-danger:hover:not(:disabled) { background: #ae4d54; border-color: #df8b91; }
 .hero-play svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
 
 .library-grid {
@@ -191,7 +202,7 @@
   min-width: 0;
 }
 
-.library-filters select, .playlist-form input, .import-form input {
+.library-filters select, .playlist-form input, .import-form input, .account-form input, .account-form select {
   min-height: 2.2rem;
   min-width: 0;
   max-width: 100%;
@@ -395,6 +406,7 @@
 }
 .playlist-panel-heading h2 { min-width: 0; margin-bottom: 0; }
 .playlist-panel-heading svg { width: 1rem; height: 1rem; fill: currentColor; }
+.playlist-panel-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .playlist-dialog {
   width: min(26rem, calc(100% - 1.5rem));
   max-height: calc(100% - 1.5rem);
@@ -448,6 +460,30 @@
 .import-result p { margin-bottom: 0.4rem; color: var(--accent); font-size: 0.84rem; }
 .import-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .import-actions a { text-decoration: none; }
+
+.sign-in-page {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 1rem;
+  background: radial-gradient(ellipse at 50% 0, #223425 0, transparent 35rem);
+}
+.sign-in-card { display: grid; gap: 1.25rem; width: min(100%, 25rem); }
+.sign-in-card .wordmark { padding-inline: 0; }
+.sign-in-card h1 { font: 750 2rem/1.08 var(--display); letter-spacing: -0.045em; }
+.account-form { display: grid; gap: 0.6rem; width: min(100%, 29rem); }
+.account-form label { font-size: 0.86rem; font-weight: 650; }
+.account-form input, .account-form select { width: 100%; min-height: 2.65rem; background: var(--background); }
+.account-form button[type="submit"] { justify-self: start; }
+.account-error { color: #ffe0d4; font-size: 0.85rem; }
+.account-actions, .account-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.account-controls { margin-inline-start: auto; max-width: 100%; color: var(--muted); font-size: 0.84rem; }
+.account-controls span { min-width: 0; overflow-wrap: anywhere; }
+.account-list { margin: 0; list-style: none; }
+.account-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.65rem; padding-block: 0.7rem; }
+.account-row + .account-row { border-top: 1px solid var(--line); }
+.account-row strong { overflow-wrap: anywhere; }
+.account-row small { display: block; color: var(--muted); }
 
 .song-list { display: grid; gap: 0.4rem; }
 .song-row {
@@ -517,6 +553,7 @@
   .main-navigation { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-block: 0.55rem 0; gap: 0.1rem; }
   .main-navigation a { flex-direction: column; justify-content: center; gap: 0.22rem; min-height: 2.55rem; padding: 0.25rem 0.15rem; font-size: 0.67rem; line-height: 1.22; text-align: center; }
   .main-navigation svg { width: 0.95rem; height: 0.95rem; }
+  .admin-link { margin: 0.2rem 0 0; min-height: 2rem; }
   .sidebar-create { position: absolute; top: 0.65rem; right: 0.7rem; min-height: 2.05rem; }
   .sidebar-create span { display: none; }
   .workspace-header { padding-block: 0.75rem; }

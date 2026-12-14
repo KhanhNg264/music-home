@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type Track = {
   id: number;
@@ -18,6 +18,16 @@ export function usePlayer() {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<(typeof repeatModes)[number]>("off");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => {
+      if (!audio) return;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    };
+  }, []);
 
   function playAudio(audio: HTMLAudioElement) {
     setError("");
